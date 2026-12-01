@@ -117,7 +117,7 @@ l'accueil. Elle reprend le style et la palette choisis par l'annonceur.
 Chaque annonceur choisit le style et les couleurs de sa pub dans le tableau de bord (configuration de la
 publicité, avec un aperçu) : sa pub s'affiche ainsi dans toutes les apps du réseau. Rien à faire dans votre code.
 
-- `standard` : carte claire et sobre, bouton de couleur ;
+- `standard` : bandeau clair et sobre, bouton de couleur ;
 - `dynamic` : vitrine, avec fond travaillé, mot clé surligné, captures de l'app en éventail et animations.
 
 `setStyle(style, palette)` n'est plus nécessaire depuis la version 0.2.0 : il ne s'applique qu'aux pubs sans
@@ -127,7 +127,9 @@ Palettes du style `dynamic` : `stade` (Stade de nuit), `retro` (Rétro crème), 
 `minimal` (Minimal blanc), `ocean`, `coucher` (Coucher de soleil), `bonbon`, `foret`. Palettes du style
 `standard` : `marine`, `bleu`, `violet`, `vert`, `orange`, `rose`, `sombre`.
 
-Les deux styles ont la même hauteur : 13 % de la hauteur de l'écran, entre 64 et 100 dp/pt. La place de la
+Les deux styles ont la même hauteur : 13 % de la hauteur de l'écran, entre 64 et 100 dp/pt. La bannière est un
+bandeau de toute la largeur, collé au bord de l'écran : son fond s'étend sous la barre système (barre de
+navigation, barre d'état, barre d'accueil), son contenu reste au-dessus, centré et limité à 468 dp/pt. La place de la
 bannière est réservée : le contenu de votre app est réduit d'autant et rien n'est masqué. Sur Android, c'est le
 contenu de l'activité qui est réduit. Sur iOS, c'est la zone sûre du contrôleur racine qui est agrandie : vos vues
 doivent la respecter, et en hybride le CSS doit utiliser `env(safe-area-inset-bottom)`.

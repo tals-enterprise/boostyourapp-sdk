@@ -67,7 +67,6 @@ final class ShowcaseView: UIView {
 
     private func setUp() {
         clipsToBounds = true
-        layer.cornerRadius = 16
 
         backgroundLayer.startPoint = CGPoint(x: 0.5, y: 0)
         backgroundLayer.endPoint = CGPoint(x: 0.5, y: 1)

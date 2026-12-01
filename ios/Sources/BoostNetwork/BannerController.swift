@@ -336,6 +336,7 @@ final class BannerController: NSObject {
             }
         }
 
+        view.anchoredTop = position == .top
         if view.superview !== window {
             view.removeFromSuperview()
             if let root = window.rootViewController?.view, root.superview === window {
@@ -358,15 +359,13 @@ final class BannerController: NSObject {
         releaseSpace()
     }
 
-    /// Agrandit la zone sûre du contrôleur racine de la place de la bannière (hauteur et marges) : les vues de l'app
-    /// qui respectent la zone sûre s'arrêtent au-dessus de la bannière, rien n'est masqué.
+    /// Agrandit la zone sûre du contrôleur racine de la place de la bannière : les vues de l'app qui respectent la zone
+    /// sûre s'arrêtent au bord de la bannière, rien n'est masqué.
     private func reserveSpace(in window: UIWindow) {
         guard let root = window.rootViewController else { return }
-        // En bas : de l'écart sous la bannière (bottomGap) à 8 pt au-dessus d'elle, moins la zone sûre de l'appareil,
-        // déjà réservée (barre d'accueil)
-        let space = position == .top ? BannerView.height + 2 * BannerView.margin
-            : max(0, BannerController.bottomGap(in: window) + BannerView.height + BannerView.margin
-                  - window.safeAreaInsets.bottom)
+        // Hauteur totale de la bannière moins la zone sûre de l'appareil, déjà réservée (barre d'état, barre d'accueil)
+        let space = position == .top ? BannerView.height
+            : BannerView.height - min(window.safeAreaInsets.bottom, BannerView.homeIndicatorClearance)
         let wanted = position == .top ? UIEdgeInsets(top: space, left: 0, bottom: 0, right: 0)
             : UIEdgeInsets(top: 0, left: 0, bottom: space, right: 0)
         if root === reservedController && wanted == reservedInsets { return }
@@ -422,49 +421,37 @@ final class BannerController: NSObject {
         window.insertSubview(view, aboveSubview: root)
     }
 
-    /// Écart sous une bannière en bas de l'écran : 8 pt au-dessus de la barre d'accueil (13 pt du bas de l'écran), pas
-    /// au-dessus de toute la zone sûre (34 pt, qui laissait une large bande vide) ; 8 pt sans barre d'accueil.
-    static func bottomGap(in window: UIWindow) -> CGFloat {
-        return max(BannerView.margin, window.safeAreaInsets.bottom - homeIndicatorClearance)
-    }
-
-    /// Hauteur de zone sûre que la bannière peut occuper sous la barre d'accueil : 34 pt de zone sûre - 13 pt de barre
-    private static let homeIndicatorClearance: CGFloat = 13
-
-    /// Centrée, 468 pt au plus, à 8 pt des bords de la zone sûre ; en bas, juste au-dessus de la barre d'accueil.
+    /// Bandeau de toute la largeur, collé au bord de l'écran ; son contenu reste dans la zone sûre (`BannerView`).
     private func installConstraints(_ view: UIView, in window: UIWindow) {
         NSLayoutConstraint.deactivate(bannerConstraints)
         view.translatesAutoresizingMaskIntoConstraints = false
         let guide = window.safeAreaLayoutGuide
-        let margin = BannerView.margin
+        let height = BannerView.height
 
-        let height = view.heightAnchor.constraint(equalToConstant: BannerView.height)
-        let fullWidth = view.widthAnchor.constraint(equalTo: guide.widthAnchor, constant: -2 * margin)
-        fullWidth.priority = .defaultHigh
         var constraints = [
-            view.centerXAnchor.constraint(equalTo: guide.centerXAnchor),
-            view.widthAnchor.constraint(lessThanOrEqualToConstant: BannerView.maxWidth),
-            view.widthAnchor.constraint(lessThanOrEqualTo: guide.widthAnchor, constant: -2 * margin),
-            fullWidth,
-            height
+            view.leadingAnchor.constraint(equalTo: window.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: window.trailingAnchor)
         ]
         if position == .top {
-            constraints.append(view.topAnchor.constraint(equalTo: guide.topAnchor, constant: margin))
+            constraints.append(view.topAnchor.constraint(equalTo: window.topAnchor))
+            constraints.append(view.bottomAnchor.constraint(equalTo: guide.topAnchor, constant: height))
         } else {
-            // max(8 pt du bas de l'écran, zone sûre - 13 pt) : suit aussi la zone sûre en paysage (21 pt)
-            let aboveIndicator = view.bottomAnchor.constraint(equalTo: guide.bottomAnchor,
-                                                              constant: BannerController.homeIndicatorClearance)
+            // Contenu juste au-dessus de la barre d'accueil (zone sûre - 13 pt), au ras du bas sans barre d'accueil
+            constraints.append(view.bottomAnchor.constraint(equalTo: window.bottomAnchor))
+            let aboveIndicator = view.topAnchor.constraint(equalTo: guide.bottomAnchor,
+                                                           constant: BannerView.homeIndicatorClearance - height)
             aboveIndicator.priority = .defaultHigh
             constraints.append(aboveIndicator)
-            constraints.append(view.bottomAnchor.constraint(lessThanOrEqualTo: window.bottomAnchor, constant: -margin))
+            constraints.append(view.topAnchor.constraint(lessThanOrEqualTo: window.bottomAnchor, constant: -height))
         }
         NSLayoutConstraint.activate(constraints)
         bannerConstraints = constraints
     }
 
     private func expectedSize(in window: UIWindow) -> CGSize {
-        let available = window.safeAreaLayoutGuide.layoutFrame.width - 2 * BannerView.margin
-        return CGSize(width: min(available, BannerView.maxWidth), height: BannerView.height)
+        let safe = window.safeAreaInsets
+        let extra = position == .top ? safe.top : max(0, safe.bottom - BannerView.homeIndicatorClearance)
+        return CGSize(width: window.bounds.width, height: BannerView.height + extra)
     }
 
     /// Fenêtre principale de la scène au premier plan.

@@ -4,8 +4,11 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.Rect
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -44,6 +47,16 @@ internal class BannerView(context: Context, private val icons: IconLoader) : Fra
     private var appliedTheme: Theme? = null
     /** Bannière haute (80 dp et plus) : icône et textes plus grands, accroche sur 2 lignes */
     private var tall = false
+    /** Barres système et encoche recouvertes par la bannière : le fond s'étend dessous, pas le contenu */
+    private val safeArea = Rect()
+
+    /** Bannière en haut de l'écran : filet de séparation en bas (en haut sinon) */
+    var anchoredTop = false
+        set(value) {
+            if (field == value) return
+            field = value
+            appliedTheme?.let { appliedTheme = null; applyTheme(it) }
+        }
 
     private val rotateDescription = object : Runnable {
         override fun run() {
@@ -151,9 +164,16 @@ internal class BannerView(context: Context, private val icons: IconLoader) : Fra
         showcase?.stop()
     }
 
+    /** Zone à laisser libre (barres système, encoche) sur chaque bord, en pixels. */
+    fun setSafeArea(left: Int, top: Int, right: Int, bottom: Int) {
+        if (safeArea.left == left && safeArea.top == top && safeArea.right == right && safeArea.bottom == bottom) return
+        safeArea.set(left, top, right, bottom)
+        updatePadding()
+    }
+
     /** Entrée par glissement depuis le bord de l'écran ; l'impression ne compte qu'une fois l'opacité pleine. */
     fun playEnterAnimation(fromTop: Boolean) {
-        translationY = (if (fromTop) -1 else 1) * dp(110).toFloat()
+        translationY = (if (fromTop) -1 else 1) * (height.takeIf { it > 0 } ?: dp(110)).toFloat()
         alpha = 0f
         animate().translationY(0f).alpha(1f).setDuration(350).start()
     }
@@ -164,28 +184,26 @@ internal class BannerView(context: Context, private val icons: IconLoader) : Fra
         if (theme == appliedTheme) return
         appliedTheme = theme
 
-        // Style dynamique : la vitrine remplace la ligne classique, dans une carte arrondie qui découpe son contenu
+        // Bandeau bord à bord (ni marge ni coins arrondis) ; style dynamique : la vitrine remplace la ligne classique
         val dynamic = theme.style == "dynamic"
         row.visibility = if (dynamic) View.GONE else View.VISIBLE
         adLabel.visibility = if (dynamic) View.GONE else View.VISIBLE
         if (!dynamic) showcase?.let { it.stop(); it.visibility = View.GONE }
-        outlineProvider = if (dynamic) ROUNDED_16 else ViewOutlineProvider.BACKGROUND
-        clipToOutline = dynamic
+        outlineProvider = ViewOutlineProvider.BOUNDS
+        clipToOutline = false
+        elevation = dp(4).toFloat()
+        updatePadding()
 
         if (dynamic) {
-            background = null
-            elevation = dp(6).toFloat()
-            setPadding(0, 0, 0, 0)
+            // Sous les barres système et de part et d'autre de la vitrine : la couleur du bord du dégradé
+            setBackgroundColor(if (anchoredTop) theme.background else theme.background2)
             return
         }
 
-        background = GradientDrawable().apply {
-            setColor(theme.background)
-            cornerRadius = dp(12).toFloat()
-            setStroke(dp(1), theme.border)
+        // Filet du côté du contenu de l'app
+        background = LayerDrawable(arrayOf(ColorDrawable(theme.border), ColorDrawable(theme.background))).apply {
+            setLayerInset(1, 0, if (anchoredTop) 0 else dp(1), 0, if (anchoredTop) dp(1) else 0)
         }
-        elevation = dp(4).toFloat()
-        setPadding(dp(12), 0, dp(12), 0)
         name.setTextColor(theme.title)
         description.setTextColor(theme.text)
         cta.setTextColor(theme.buttonText)
@@ -199,11 +217,23 @@ internal class BannerView(context: Context, private val icons: IconLoader) : Fra
     /** Tailles du style standard selon la hauteur : même hauteur que le style dynamique, contenu à l'échelle */
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        val nowTall = h / resources.displayMetrics.density >= 80
+        val nowTall = (h - safeArea.top - safeArea.bottom) / resources.displayMetrics.density >= 80
         if (nowTall != tall) {
             tall = nowTall
             post { applySizes() }
         }
+        if (w != oldw) post { updatePadding() }
+    }
+
+    /**
+     * Contenu hors des barres système, centré et limité à [MAX_WIDTH_DP] sur les écrans larges (tablettes,
+     * paysage) ; marge intérieure de 12 dp en style standard.
+     */
+    private fun updatePadding() {
+        val inner = if (appliedTheme?.style == "dynamic") 0 else dp(12)
+        val available = width - safeArea.left - safeArea.right
+        val extra = if (width > 0) ((available - dp(MAX_WIDTH_DP)) / 2).coerceAtLeast(0) else 0
+        setPadding(safeArea.left + extra + inner, safeArea.top, safeArea.right + extra + inner, safeArea.bottom)
     }
 
     private fun applySizes() {
@@ -304,10 +334,9 @@ internal class BannerView(context: Context, private val icons: IconLoader) : Fra
     }
 
     companion object {
-        /** Format prévu : largeur de l'écran limitée à 468 dp */
+        /** Bandeau de toute la largeur ; contenu limité à 468 dp, centré */
         const val MAX_WIDTH_DP = 468
-        const val MARGIN_DP = 8
-        /** Hauteur : 13 % de celle de l'écran, entre 64 et 100 dp, la même pour les deux styles */
+        /** Hauteur (hors barre système) : 13 % de celle de l'écran, entre 64 et 100 dp, la même pour les deux styles */
         const val MIN_HEIGHT_DP = 64
         const val MAX_HEIGHT_DP = 100
 
@@ -315,12 +344,6 @@ internal class BannerView(context: Context, private val icons: IconLoader) : Fra
             val resources = context.resources
             val dp = (resources.configuration.screenHeightDp * 0.13f).toInt().coerceIn(MIN_HEIGHT_DP, MAX_HEIGHT_DP)
             return (dp * resources.displayMetrics.density).toInt()
-        }
-
-        private val ROUNDED_16 = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, 16 * view.resources.displayMetrics.density)
-            }
         }
     }
 }

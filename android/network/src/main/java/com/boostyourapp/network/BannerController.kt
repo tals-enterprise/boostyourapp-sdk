@@ -21,7 +21,6 @@ import java.lang.ref.WeakReference
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import kotlin.math.min
 
 /**
  * Cœur du SDK, entièrement sur le thread principal (les appels réseau passent par [executor]).
@@ -74,6 +73,8 @@ internal class BannerController(
     private var originalPadding = IntArray(4)
     private var originalClipToPadding = true
     private var reservedSpace = 0
+    /** Barre système sur le bord de la bannière (apps edge-to-edge) : la bannière s'étend dessous */
+    private var edgeInset = 0
 
     private var fetching = false
     /** appKey inconnue : plus aucun appel */
@@ -290,7 +291,9 @@ internal class BannerController(
         val ad = currentAd ?: return
         val view = banner ?: return
         val params = view.layoutParams ?: return
-        val sample = ViewabilityProbe.sample(view, params.width, params.height, foreground)
+        // Bannière en pleine largeur : largeur prévue = celle du contenu
+        val expectedWidth = (view.parent as? View)?.let { it.width - it.paddingLeft - it.paddingRight } ?: 0
+        val sample = ViewabilityProbe.sample(view, expectedWidth, params.height, foreground)
         if (tracker.onSample(sample, SystemClock.uptimeMillis())) {
             recordImpression(ad.token)
         }
@@ -322,6 +325,7 @@ internal class BannerController(
             }
         }
 
+        view.anchoredTop = position == BannerPosition.TOP
         if (view.parent !== content || relayout) reserveSpace(content)
         if (view.parent !== content) {
             removeFromParent(view)
@@ -343,15 +347,14 @@ internal class BannerController(
     }
 
     /**
-     * Réduit le contenu de l'activité de la place de la bannière (hauteur et marges) par sa marge intérieure : les
-     * vues de l'app (et les fragments ajoutés plus tard) s'arrêtent au-dessus de la bannière. La bannière, elle,
-     * se place dans cette marge (marge négative, clipToPadding désactivé). Les barres système restent gérées par
-     * l'app (edge-to-edge) : seule la place de la bannière est ajoutée.
+     * Réduit le contenu de l'activité de la place de la bannière par sa marge intérieure : les vues de l'app (et
+     * les fragments ajoutés plus tard) s'arrêtent au bord de la bannière. La bannière, elle, se place dans cette
+     * marge (marge négative, clipToPadding désactivé), bord à bord. Dans une app edge-to-edge, la place réservée
+     * comprend la barre système du même bord : la bannière s'étend dessous, son contenu reste au-dessus.
      */
     private fun reserveSpace(content: FrameLayout) {
         releaseSpace()
-        val density = content.resources.displayMetrics.density
-        reservedSpace = BannerView.heightPx(content.context) + 2 * (BannerView.MARGIN_DP * density).toInt()
+        reservedSpace = BannerView.heightPx(content.context) + edgeInset
         originalPadding = intArrayOf(content.paddingLeft, content.paddingTop, content.paddingRight, content.paddingBottom)
         originalClipToPadding = content.clipToPadding
         val (left, top, right, bottom) = originalPadding.toList()
@@ -395,33 +398,40 @@ internal class BannerController(
     }
 
     private fun layoutParams(context: Context): FrameLayout.LayoutParams {
-        val density = context.resources.displayMetrics.density
-        val margin = (BannerView.MARGIN_DP * density).toInt()
-        val width = min(context.resources.displayMetrics.widthPixels - 2 * margin, (BannerView.MAX_WIDTH_DP * density).toInt())
-        val gravity = Gravity.CENTER_HORIZONTAL or if (position == BannerPosition.TOP) Gravity.TOP else Gravity.BOTTOM
-        // Dans la place réservée (marge intérieure du contenu) : marge négative
-        return FrameLayout.LayoutParams(width, BannerView.heightPx(context), gravity).apply {
-            topMargin = margin - if (position == BannerPosition.TOP) reservedSpace else 0
-            bottomMargin = margin - if (position == BannerPosition.BOTTOM) reservedSpace else 0
+        val top = position == BannerPosition.TOP
+        // Toute la place réservée (marge intérieure du contenu), bord à bord : marge négative
+        return FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            BannerView.heightPx(context) + edgeInset,
+            if (top) Gravity.TOP else Gravity.BOTTOM
+        ).apply {
+            topMargin = if (top) -reservedSpace else 0
+            bottomMargin = if (top) 0 else -reservedSpace
         }
     }
 
-    /** Apps en plein écran (edge-to-edge) : la bannière reste au-dessus des barres système. */
+    /**
+     * Apps en plein écran (edge-to-edge) : la bannière s'étend sous la barre système de son bord (place réservée
+     * agrandie d'autant) et garde son contenu hors des barres et de l'encoche.
+     */
     @Suppress("DEPRECATION")
     private fun applyInsets(view: View, insets: WindowInsets) {
-        val params = view.layoutParams as? FrameLayout.LayoutParams ?: return
         val top = position == BannerPosition.TOP
-        val inset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val (left, topInset, right, bottomInset) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            if (top) bars.top else bars.bottom
+            listOf(bars.left, bars.top, bars.right, bars.bottom)
         } else {
-            if (top) insets.systemWindowInsetTop else insets.systemWindowInsetBottom
+            listOf(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
         }
-        val margin = (BannerView.MARGIN_DP * view.resources.displayMetrics.density).toInt() + inset - reservedSpace
-        val changed = if (top) params.topMargin != margin else params.bottomMargin != margin
-        if (changed) {
-            if (top) params.topMargin = margin else params.bottomMargin = margin
-            view.layoutParams = params
+        (view as? BannerView)?.setSafeArea(left, if (top) topInset else 0, right, if (top) 0 else bottomInset)
+
+        val inset = if (top) topInset else bottomInset
+        if (inset == edgeInset) return
+        edgeInset = inset
+        val content = reservedContent?.get()
+        if (content != null && view.parent === content) {
+            reserveSpace(content)
+            view.layoutParams = layoutParams(view.context)
         }
     }
 

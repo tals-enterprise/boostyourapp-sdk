@@ -6,16 +6,21 @@ import UIKit
  * tableau de bord (BoostStrip.vue) et de la bannière Android. Construite en code, sans ressource.
  *
  * Deux styles, choisis par le développeur de l'app hôte (`BoostNetwork.setStyle`) avec une palette de couleurs :
- * - standard : carte claire bordée, bouton plein ;
+ * - standard : bandeau clair, bouton plein ;
  * - dynamic : vitrine (`ShowcaseView`) : fond travaillé, mot surligné, captures en éventail.
  * Même hauteur pour les deux (`height`). Un style inconnu (ajouté côté serveur après cette version du SDK)
  * s'affiche en standard.
+ *
+ * Bandeau bord à bord, collé au bord de l'écran : le fond s'étend sous la barre d'état ou la barre d'accueil,
+ * le contenu (`contentGuide`) reste dans la zone sûre, centré et limité à 468 pt.
  */
 final class BannerView: UIView {
-    /// Format prévu : largeur de l'écran limitée à 468 pt
+    /// Largeur du contenu limitée à 468 pt (le fond, lui, prend toute la largeur)
     static let maxWidth: CGFloat = 468
-    static let margin: CGFloat = 8
-    /// Hauteur : 13 % de celle de l'écran, entre 64 et 100 pt, la même pour les deux styles
+    /// Zone sûre du bas que le contenu peut occuper sous la barre d'accueil : 34 pt de zone sûre - 13 pt de barre.
+    /// Le contenu s'arrête juste au-dessus de la barre plutôt qu'au-dessus de toute la zone sûre (large bande vide).
+    static let homeIndicatorClearance: CGFloat = 13
+    /// Hauteur du contenu (hors zone sûre) : 13 % de celle de l'écran, entre 64 et 100 pt, la même pour les deux styles
     static let minHeight: CGFloat = 64
     static let maxHeight: CGFloat = 100
 
@@ -43,6 +48,27 @@ final class BannerView: UIView {
     private var appliedTheme: BannerTheme?
     /// Bannière haute (80 pt et plus) : icône et textes plus grands, accroche sur 2 lignes
     private var tall: Bool?
+    /// Zone du contenu : hors barres système et encoche, centrée, 468 pt au plus
+    private let contentGuide = UILayoutGuide()
+    private var contentInsets = UIEdgeInsets.zero
+    private var guideTop: NSLayoutConstraint!
+    private var guideBottom: NSLayoutConstraint!
+    private var guideCenterX: NSLayoutConstraint!
+    private var guideInside: NSLayoutConstraint!
+    private var guideFull: NSLayoutConstraint!
+    /// Filet du côté du contenu de l'app (style standard)
+    private let divider = UIView()
+
+    /// Bannière en haut de l'écran : filet et ombre en bas (en haut sinon), fond de la vitrine sous la barre d'état
+    var anchoredTop = false {
+        didSet {
+            guard anchoredTop != oldValue else { return }
+            if let theme = appliedTheme {
+                appliedTheme = nil
+                applyTheme(theme)
+            }
+        }
+    }
 
     init(icons: IconLoader) {
         self.icons = icons
@@ -92,29 +118,41 @@ final class BannerView: UIView {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
+        addSubview(divider)
+
+        addLayoutGuide(contentGuide)
+        guideTop = contentGuide.topAnchor.constraint(equalTo: topAnchor)
+        guideBottom = contentGuide.bottomAnchor.constraint(equalTo: bottomAnchor)
+        guideCenterX = contentGuide.centerXAnchor.constraint(equalTo: centerXAnchor)
+        guideInside = contentGuide.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor)
+        guideFull = contentGuide.widthAnchor.constraint(equalTo: widthAnchor)
+        guideFull.priority = .defaultHigh
 
         iconSize = iconView.widthAnchor.constraint(equalToConstant: 44)
         NSLayoutConstraint.activate([
-            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            guideTop, guideBottom, guideCenterX, guideInside, guideFull,
+            contentGuide.widthAnchor.constraint(lessThanOrEqualToConstant: BannerView.maxWidth),
+
+            iconView.leadingAnchor.constraint(equalTo: contentGuide.leadingAnchor, constant: 12),
+            iconView.centerYAnchor.constraint(equalTo: contentGuide.centerYAnchor),
             iconSize,
             iconView.heightAnchor.constraint(equalTo: iconView.widthAnchor),
 
             texts.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 12),
             texts.trailingAnchor.constraint(equalTo: ctaLabel.leadingAnchor, constant: -8),
-            texts.centerYAnchor.constraint(equalTo: centerYAnchor),
+            texts.centerYAnchor.constraint(equalTo: contentGuide.centerYAnchor),
 
             descriptionLabel.leadingAnchor.constraint(equalTo: descriptionClip.leadingAnchor),
             descriptionLabel.trailingAnchor.constraint(equalTo: descriptionClip.trailingAnchor),
             descriptionLabel.topAnchor.constraint(equalTo: descriptionClip.topAnchor),
             descriptionLabel.bottomAnchor.constraint(equalTo: descriptionClip.bottomAnchor),
 
-            ctaLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            ctaLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            ctaLabel.trailingAnchor.constraint(equalTo: contentGuide.trailingAnchor, constant: -12),
+            ctaLabel.centerYAnchor.constraint(equalTo: contentGuide.centerYAnchor),
 
             // Le libellé « Ad » se loge dans le coin, dans la marge intérieure
-            adLabel.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-            adLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8)
+            adLabel.topAnchor.constraint(equalTo: contentGuide.topAnchor, constant: 4),
+            adLabel.trailingAnchor.constraint(equalTo: contentGuide.trailingAnchor, constant: -8)
         ])
 
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTap)))
@@ -122,14 +160,33 @@ final class BannerView: UIView {
         applyTheme(BannerTheme(look: Look()))
     }
 
+    /// Barres système et encoche recouvertes par la bannière : le fond s'étend dessous, pas le contenu. En bas, le
+    /// contenu descend jusqu'au-dessus de la barre d'accueil (`homeIndicatorClearance`).
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        guard guideTop != nil else { return }
+        let safe = safeAreaInsets
+        let insets = UIEdgeInsets(top: safe.top, left: safe.left,
+                                  bottom: max(0, safe.bottom - BannerView.homeIndicatorClearance), right: safe.right)
+        guard insets != contentInsets else { return }
+        contentInsets = insets
+        guideTop.constant = insets.top
+        guideBottom.constant = -insets.bottom
+        guideCenterX.constant = (insets.left - insets.right) / 2
+        guideInside.constant = -(insets.left + insets.right)
+        guideFull.constant = -(insets.left + insets.right)
+        setNeedsLayout()
+    }
+
     override func layoutSubviews() {
-        let nowTall = bounds.height >= 80
+        let nowTall = bounds.height - contentInsets.top - contentInsets.bottom >= 80
         if nowTall != tall { applySizes(tall: nowTall) }
         super.layoutSubviews()
         iconView.layer.cornerRadius = iconSize.constant * 0.22
         ctaLabel.layer.cornerRadius = ctaLabel.bounds.height / 2
-        showcase?.frame = bounds
-        layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: layer.cornerRadius).cgPath
+        showcase?.frame = contentGuide.layoutFrame
+        divider.frame = CGRect(x: 0, y: anchoredTop ? bounds.height - 1 : 0, width: bounds.width, height: 1)
+        layer.shadowPath = UIBezierPath(rect: bounds).cgPath
     }
 
     /// Tailles du style standard selon la hauteur : même hauteur que le style dynamique, contenu à l'échelle
@@ -159,7 +216,7 @@ final class BannerView: UIView {
             let view = showcase ?? {
                 let created = ShowcaseView(images: icons)
                 created.isUserInteractionEnabled = false
-                created.frame = bounds
+                created.frame = contentGuide.layoutFrame
                 insertSubview(created, at: 0)
                 showcase = created
                 return created
@@ -197,7 +254,8 @@ final class BannerView: UIView {
 
     /// Entrée par glissement depuis le bord de l'écran ; l'impression ne compte qu'une fois l'opacité pleine.
     func playEnterAnimation(fromTop: Bool) {
-        transform = CGAffineTransform(translationX: 0, y: fromTop ? -110 : 110)
+        let distance = bounds.height > 0 ? bounds.height : 110
+        transform = CGAffineTransform(translationX: 0, y: fromTop ? -distance : distance)
         alpha = 0
         UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseOut, .allowUserInteraction], animations: {
             self.transform = .identity
@@ -221,17 +279,15 @@ final class BannerView: UIView {
             showcase.isHidden = true
         }
 
+        // Ni marge ni coins arrondis ; ombre légère du côté du contenu de l'app
+        setShadow(opacity: 0.12, radius: 6, offset: CGSize(width: 0, height: anchoredTop ? 2 : -2))
+        divider.isHidden = dynamic
         if dynamic {
-            backgroundColor = .clear
-            layer.cornerRadius = 16
-            layer.borderWidth = 0
-            setShadow(opacity: 0.2, radius: 8, offset: CGSize(width: 0, height: 3))
+            // Sous les barres système et de part et d'autre de la vitrine : la couleur du bord du dégradé
+            backgroundColor = anchoredTop ? theme.background : theme.background2
         } else {
             backgroundColor = theme.background
-            layer.cornerRadius = 12
-            layer.borderWidth = 1
-            layer.borderColor = theme.border.cgColor
-            setShadow(opacity: 0.12, radius: 6, offset: CGSize(width: 0, height: 2))
+            divider.backgroundColor = theme.border
             nameLabel.textColor = theme.title
             descriptionLabel.textColor = theme.text
             ctaLabel.textColor = theme.buttonText
