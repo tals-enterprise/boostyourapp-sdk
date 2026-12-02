@@ -20,12 +20,12 @@ final class BannerView: UIView {
     /// Zone sûre du bas que le contenu peut occuper sous la barre d'accueil : 34 pt de zone sûre - 13 pt de barre.
     /// Le contenu s'arrête juste au-dessus de la barre plutôt qu'au-dessus de toute la zone sûre (large bande vide).
     static let homeIndicatorClearance: CGFloat = 13
-    /// Hauteur du contenu (hors zone sûre) : 13 % de celle de l'écran, entre 64 et 100 pt, la même pour les deux styles
-    static let minHeight: CGFloat = 64
-    static let maxHeight: CGFloat = 100
+    /// Hauteur du contenu (hors zone sûre) : 11 % de celle de l'écran, entre 56 et 88 pt, la même pour les deux styles
+    static let minHeight: CGFloat = 56
+    static let maxHeight: CGFloat = 88
 
     static var height: CGFloat {
-        return min(maxHeight, max(minHeight, (UIScreen.main.bounds.height * 0.13).rounded(.down)))
+        return min(maxHeight, max(minHeight, (UIScreen.main.bounds.height * 0.11).rounded(.down)))
     }
 
     var onTap: (() -> Void)?
@@ -193,10 +193,10 @@ final class BannerView: UIView {
     private func applySizes(tall: Bool) {
         self.tall = tall
         iconSize.constant = tall ? 56 : 44
-        nameLabel.font = .boldSystemFont(ofSize: tall ? 15 : 14)
-        descriptionLabel.font = .systemFont(ofSize: tall ? 13 : 12)
+        nameLabel.font = .boldSystemFont(ofSize: tall ? 17 : 16)
+        descriptionLabel.font = .systemFont(ofSize: tall ? 14 : 13)
         descriptionLabel.numberOfLines = tall ? 2 : 1
-        ctaLabel.font = .boldSystemFont(ofSize: tall ? 13 : 12)
+        ctaLabel.font = .boldSystemFont(ofSize: tall ? 14 : 13)
         ctaLabel.insets = tall ? UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 14)
             : UIEdgeInsets(top: 6, left: 12, bottom: 6, right: 12)
         ctaLabel.invalidateIntrinsicContentSize()

@@ -127,7 +127,7 @@ Palettes du style `dynamic` : `stade` (Stade de nuit), `retro` (Rétro crème), 
 `minimal` (Minimal blanc), `ocean`, `coucher` (Coucher de soleil), `bonbon`, `foret`. Palettes du style
 `standard` : `marine`, `bleu`, `violet`, `vert`, `orange`, `rose`, `sombre`.
 
-Les deux styles ont la même hauteur : 13 % de la hauteur de l'écran, entre 64 et 100 dp/pt. La bannière est un
+Les deux styles ont la même hauteur : 11 % de la hauteur de l'écran, entre 56 et 88 dp/pt. La bannière est un
 bandeau de toute la largeur, collé au bord de l'écran : son fond s'étend sous la barre système (barre de
 navigation, barre d'état, barre d'accueil), son contenu reste au-dessus, centré et limité à 468 dp/pt. La place de la
 bannière est réservée : le contenu de votre app est réduit d'autant et rien n'est masqué. Sur Android, c'est le

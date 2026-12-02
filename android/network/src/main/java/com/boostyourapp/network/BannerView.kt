@@ -242,11 +242,11 @@ internal class BannerView(context: Context, private val icons: IconLoader) : Fra
             width = iconSize
             height = iconSize
         }
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tall) 15f else 14f)
-        description.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tall) 13f else 12f)
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tall) 17f else 16f)
+        description.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tall) 14f else 13f)
         description.isSingleLine = !tall
         description.maxLines = if (tall) 2 else 1
-        cta.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tall) 13f else 12f)
+        cta.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tall) 14f else 13f)
         cta.setPadding(dp(if (tall) 14 else 12), dp(if (tall) 8 else 6), dp(if (tall) 14 else 12), dp(if (tall) 8 else 6))
     }
 
@@ -336,13 +336,13 @@ internal class BannerView(context: Context, private val icons: IconLoader) : Fra
     companion object {
         /** Bandeau de toute la largeur ; contenu limité à 468 dp, centré */
         const val MAX_WIDTH_DP = 468
-        /** Hauteur (hors barre système) : 13 % de celle de l'écran, entre 64 et 100 dp, la même pour les deux styles */
-        const val MIN_HEIGHT_DP = 64
-        const val MAX_HEIGHT_DP = 100
+        /** Hauteur (hors barre système) : 11 % de celle de l'écran, entre 56 et 88 dp, la même pour les deux styles */
+        const val MIN_HEIGHT_DP = 56
+        const val MAX_HEIGHT_DP = 88
 
         fun heightPx(context: Context): Int {
             val resources = context.resources
-            val dp = (resources.configuration.screenHeightDp * 0.13f).toInt().coerceIn(MIN_HEIGHT_DP, MAX_HEIGHT_DP)
+            val dp = (resources.configuration.screenHeightDp * 0.11f).toInt().coerceIn(MIN_HEIGHT_DP, MAX_HEIGHT_DP)
             return (dp * resources.displayMetrics.density).toInt()
         }
     }
