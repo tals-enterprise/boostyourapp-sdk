@@ -1,0 +1,34 @@
+# Temporaire : retire de npm les versions antérieures à 0.2.3 des trois plugins (lancé à la main, puis supprimé).
+name: Retrait des anciennes versions npm
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unpublish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Dépublication
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          failed=0
+          for p in capacitor cordova react-native; do
+            for v in 0.0.0-stage 0.1.1 0.2.0 0.2.1 0.2.2; do
+              if npm unpublish "@tals-enterprise/boostyourapp-$p@$v"; then
+                echo "RETIRÉ @tals-enterprise/boostyourapp-$p@$v"
+              else
+                echo "ÉCHEC @tals-enterprise/boostyourapp-$p@$v"
+                failed=1
+              fi
+            done
+          done
+          exit $failed
